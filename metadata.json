@@ -1,0 +1,6 @@
+{
+  "name": "Meridian CRM",
+  "description": "A B2B customer relationship management workspace for tracking sales pipelines, contacts, company accounts, activities, and revenue analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
