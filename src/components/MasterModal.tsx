@@ -9,10 +9,13 @@ import {
   REPORTING_SECTIONS,
   SLA_COVERAGE_WINDOWS,
   SUPPLIER_CATEGORIES,
+  SUPPORTED_CURRENCIES,
   TAX_CLASSIFICATIONS,
   TDS_SECTIONS,
   TICKET_PRIORITIES,
   WAREHOUSE_TYPES,
+  fromBaseCurrency,
+  toBaseCurrency,
   type AccountGroup,
   type BalanceType,
   type BillingTerms,
@@ -202,6 +205,11 @@ export function MasterModal({
 
     const defaultBranch = branches[0]?.branchName ?? '';
 
+    const toDisplayStr = (baseVal: number | undefined | null) => {
+      const converted = fromBaseCurrency(baseVal ?? 0, currency);
+      return String(Math.round(converted * 100) / 100);
+    };
+
     if (modal.kind === 'branches') {
       const e = modal.editing;
       setBCode(e?.code ?? '');
@@ -226,7 +234,7 @@ export function MasterModal({
       setDCostCenter(e?.costCenterCode ?? '');
       setDHead(e?.departmentHead ?? '');
       setDReporting(e?.reportingContext ?? '');
-      setDLimit(String(e?.approvalLimit ?? 0));
+      setDLimit(toDisplayStr(e?.approvalLimit));
       setStatus(e?.status ?? 'Active');
     } else if (modal.kind === 'suppliers') {
       const e = modal.editing;
@@ -264,9 +272,9 @@ export function MasterModal({
       setWcPlant(e?.plant ?? defaultBranch);
       setWcCapHr(String(e?.capacityPerHour ?? 10));
       setWcEff(String(e?.efficiencyPct ?? 85));
-      setWcLabour(String(e?.labourRate ?? 0));
-      setWcMachine(String(e?.machineRate ?? 0));
-      setWcOverhead(String(e?.overheadRate ?? 0));
+      setWcLabour(toDisplayStr(e?.labourRate));
+      setWcMachine(toDisplayStr(e?.machineRate));
+      setWcOverhead(toDisplayStr(e?.overheadRate));
       setWcShift(String(e?.shiftHours ?? 8));
       setStatus(e?.status ?? 'Active');
     } else if (modal.kind === 'boms') {
@@ -290,7 +298,7 @@ export function MasterModal({
       setASection(e?.reportingSection ?? 'Balance Sheet');
       setASubType(e?.subType ?? '');
       setATaxClass(e?.taxClassification ?? 'None');
-      setAOpening(String(e?.openingBalance ?? 0));
+      setAOpening(toDisplayStr(e?.openingBalance));
       setABalType(e?.balanceType ?? 'Dr');
       setStatus(e?.status ?? 'Active');
     } else if (modal.kind === 'slaPolicies') {
@@ -345,7 +353,7 @@ export function MasterModal({
           costCenterCode: dCostCenter.trim(),
           departmentHead: dHead.trim(),
           reportingContext: dReporting.trim(),
-          approvalLimit: Number(dLimit) || 0,
+          approvalLimit: Math.round(toBaseCurrency(Number(dLimit) || 0, currency) * 100) / 100,
           status,
         };
       } else if (modal.kind === 'suppliers') {
@@ -386,9 +394,9 @@ export function MasterModal({
           plant: wcPlant.trim(),
           capacityPerHour: Number(wcCapHr) || 0,
           efficiencyPct: Number(wcEff) || 0,
-          labourRate: Number(wcLabour) || 0,
-          machineRate: Number(wcMachine) || 0,
-          overheadRate: Number(wcOverhead) || 0,
+          labourRate: Math.round(toBaseCurrency(Number(wcLabour) || 0, currency) * 100) / 100,
+          machineRate: Math.round(toBaseCurrency(Number(wcMachine) || 0, currency) * 100) / 100,
+          overheadRate: Math.round(toBaseCurrency(Number(wcOverhead) || 0, currency) * 100) / 100,
           shiftHours: Number(wcShift) || 8,
           status,
         };
@@ -424,7 +432,7 @@ export function MasterModal({
           reportingSection: aSection,
           subType: aSubType.trim(),
           taxClassification: aTaxClass,
-          openingBalance: Number(aOpening) || 0,
+          openingBalance: Math.round(toBaseCurrency(Number(aOpening) || 0, currency) * 100) / 100,
           balanceType: aBalType,
           status,
         };
@@ -524,10 +532,11 @@ export function MasterModal({
                   <label className={LABEL_CLASS}>Base Currency & Fiscal Start</label>
                   <div className="grid grid-cols-2 gap-2">
                     <select value={bCurrency} onChange={(e) => setBCurrency(e.target.value as CurrencyCode)} className={INPUT_CLASS}>
-                      <option value="INR">INR (₹)</option>
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
-                      <option value="GBP">GBP (£)</option>
+                      {SUPPORTED_CURRENCIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.code} ({c.symbol})
+                        </option>
+                      ))}
                     </select>
                     <select value={bFiscalStart} onChange={(e) => setBFiscalStart(e.target.value)} className={INPUT_CLASS}>
                       <option value="April">FY Apr–Mar</option>

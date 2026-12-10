@@ -32,6 +32,8 @@ import {
   TICKET_STATUSES,
   computeQuoteTotals,
   formatCurrency,
+  fromBaseCurrency,
+  toBaseCurrency,
   type AccountHealth,
   type AccountTier,
   type Activity,
@@ -281,6 +283,9 @@ export function RecordModals({
     setSubmitting(false);
     if (!modal) return;
 
+    const toDisp = (baseVal: number | undefined | null) =>
+      Math.round(fromBaseCurrency(baseVal ?? 0, currency) * 100) / 100;
+
     if (modal.kind === 'company') {
       const e = modal.editing;
       setCName(e?.name ?? '');
@@ -293,9 +298,9 @@ export function RecordModals({
       setCEmployeeCount(e ? String(e.employeeCount) : '0');
       setCFoundedYear(e?.foundedYear ? String(e.foundedYear) : '');
       setCTier(e?.accountTier ?? 'Mid-Market');
-      setCRevenue(e ? String(e.annualRevenue) : '0');
-      setCMrr(e ? String(e.mrr) : '0');
-      setCArr(e ? String(e.arr) : '0');
+      setCRevenue(e ? String(toDisp(e.annualRevenue)) : '0');
+      setCMrr(e ? String(toDisp(e.mrr)) : '0');
+      setCArr(e ? String(toDisp(e.arr)) : '0');
       setCBillingTerms(e?.billingTerms ?? 'Net 30');
       setCTaxId(e?.taxId ?? '');
       setCOwner(e?.accountOwner ?? '');
@@ -340,9 +345,9 @@ export function RecordModals({
       setDTitle(e?.title ?? '');
       setDCompanyId(e?.companyId ?? modal.defaultCompanyId ?? '');
       setDContactId(e?.contactId ?? modal.defaultContactId ?? '');
-      setDValue(e ? String(e.value) : '');
-      setDRecurring(e ? String(e.recurringValue) : '0');
-      setDOneTime(e ? String(e.oneTimeValue) : '0');
+      setDValue(e ? String(toDisp(e.value)) : '');
+      setDRecurring(e ? String(toDisp(e.recurringValue)) : '0');
+      setDOneTime(e ? String(toDisp(e.oneTimeValue)) : '0');
       setDDiscount(e ? String(e.discountPercent) : '0');
       setDTermMonths(e ? String(e.contractTermMonths) : '12');
       setDStage(initialStage);
@@ -392,8 +397,8 @@ export function RecordModals({
       setPUom(e?.uom ?? 'Nos');
       setPTaxRate(e ? String(e.taxRate) : '18');
       setPCycle(e?.billingCycle ?? 'Annual');
-      setPPrice(e ? String(e.unitPrice) : '1200');
-      setPCost(e ? String(e.unitCost) : '200');
+      setPPrice(e ? String(toDisp(e.unitPrice)) : String(toDisp(1200)));
+      setPCost(e ? String(toDisp(e.unitCost)) : String(toDisp(200)));
       setPUnitLabel(e?.unitLabel ?? 'per seat / yr');
       setPActive(e?.active ?? true);
       setPTaxable(e?.taxable ?? true);
@@ -415,7 +420,11 @@ export function RecordModals({
       setQTaxRate(e ? String(e.taxRate) : '0');
       setQLineItems(
         e?.lineItems?.length
-          ? e.lineItems
+          ? e.lineItems.map((li) => ({
+              ...li,
+              unitPrice: toDisp(li.unitPrice),
+              total: toDisp(li.total),
+            }))
           : [
               {
                 id: 'li-1',
@@ -449,7 +458,7 @@ export function RecordModals({
       setTAssignee(e?.assignee ?? '');
       setTResolution(e?.resolutionNotes ?? '');
     }
-  }, [modal]);
+  }, [modal, currency]);
 
   if (!modal) return null;
 
@@ -498,9 +507,9 @@ export function RecordModals({
             employeeCount: Math.max(0, Math.round(Number(cEmployeeCount) || 0)),
             foundedYear: cFoundedYear ? Math.round(Number(cFoundedYear)) : null,
             accountTier: cTier,
-            annualRevenue: Math.max(0, Number(cRevenue) || 0),
-            mrr: Math.max(0, Number(cMrr) || 0),
-            arr: Math.max(0, Number(cArr) || 0),
+            annualRevenue: Math.round(toBaseCurrency(Math.max(0, Number(cRevenue) || 0), currency) * 100) / 100,
+            mrr: Math.round(toBaseCurrency(Math.max(0, Number(cMrr) || 0), currency) * 100) / 100,
+            arr: Math.round(toBaseCurrency(Math.max(0, Number(cArr) || 0), currency) * 100) / 100,
             billingTerms: cBillingTerms,
             taxId: cTaxId,
             accountOwner: cOwner,
@@ -574,9 +583,9 @@ export function RecordModals({
             companyName: linkedCompany?.name ?? '',
             contactId: linkedContact?.id ?? '',
             contactName: linkedContact ? `${linkedContact.firstName} ${linkedContact.lastName}` : '',
-            value: Math.max(0, Number(dValue) || 0),
-            recurringValue: Math.max(0, Number(dRecurring) || 0),
-            oneTimeValue: Math.max(0, Number(dOneTime) || 0),
+            value: Math.round(toBaseCurrency(Math.max(0, Number(dValue) || 0), currency) * 100) / 100,
+            recurringValue: Math.round(toBaseCurrency(Math.max(0, Number(dRecurring) || 0), currency) * 100) / 100,
+            oneTimeValue: Math.round(toBaseCurrency(Math.max(0, Number(dOneTime) || 0), currency) * 100) / 100,
             discountPercent: Math.min(100, Math.max(0, Number(dDiscount) || 0)),
             contractTermMonths: Math.max(1, Math.round(Number(dTermMonths) || 12)),
             stage: dStage,
@@ -651,8 +660,8 @@ export function RecordModals({
             uom: pUom.trim() || 'Nos',
             taxRate: Math.min(100, Math.max(0, Number(pTaxRate) || 0)),
             billingCycle: pCycle,
-            unitPrice: Math.max(0, Number(pPrice) || 0),
-            unitCost: Math.max(0, Number(pCost) || 0),
+            unitPrice: Math.round(toBaseCurrency(Math.max(0, Number(pPrice) || 0), currency) * 100) / 100,
+            unitCost: Math.round(toBaseCurrency(Math.max(0, Number(pCost) || 0), currency) * 100) / 100,
             unitLabel: pUnitLabel || 'per unit',
             active: pActive,
             taxable: pTaxable,
@@ -684,7 +693,13 @@ export function RecordModals({
             paymentTerms: qPayTerms,
             billingFrequency: qBillingFreq,
             contractTermMonths: Math.max(1, Math.round(Number(qTermMonths) || 12)),
-            lineItems: qLineItems.filter((i) => i.name.trim()),
+            lineItems: qLineItems
+              .filter((i) => i.name.trim())
+              .map((li) => ({
+                ...li,
+                unitPrice: Math.round(toBaseCurrency(li.unitPrice, currency) * 100) / 100,
+                total: Math.round(toBaseCurrency(li.total, currency) * 100) / 100,
+              })),
             taxRate: Math.min(50, Math.max(0, Number(qTaxRate) || 0)),
             termsAndConditions: qTerms,
             notes: qNotes,
@@ -1499,7 +1514,7 @@ export function RecordModals({
                                   productId: prod.id,
                                   sku: prod.sku,
                                   name: prod.name,
-                                  unitPrice: prod.unitPrice,
+                                  unitPrice: Math.round(fromBaseCurrency(prod.unitPrice, currency) * 100) / 100,
                                 });
                               } else {
                                 updateLineItem(idx, { productId: '' });
@@ -1573,7 +1588,7 @@ export function RecordModals({
                           />
                         </div>
                         <span className="font-mono tabular-nums font-semibold text-slate-900">
-                          Line Total: {formatCurrency(item.total, currency)}
+                          Line Total: {formatCurrency(item.total, currency, false, { alreadyConverted: true })}
                         </span>
                       </div>
                     </div>
@@ -1584,25 +1599,25 @@ export function RecordModals({
                   <div>
                     <p className="text-slate-500">Subtotal</p>
                     <p className="font-mono tabular-nums font-medium text-slate-900 mt-0.5">
-                      {formatCurrency(liveQuoteTotals.subtotal, currency)}
+                      {formatCurrency(liveQuoteTotals.subtotal, currency, false, { alreadyConverted: true })}
                     </p>
                   </div>
                   <div>
                     <p className="text-slate-500">Discounts</p>
                     <p className="font-mono tabular-nums font-medium text-slate-700 mt-0.5">
-                      -{formatCurrency(liveQuoteTotals.discountTotal, currency)}
+                      -{formatCurrency(liveQuoteTotals.discountTotal, currency, false, { alreadyConverted: true })}
                     </p>
                   </div>
                   <div>
                     <p className="text-slate-500">Tax ({qTaxRate || 0}%)</p>
                     <p className="font-mono tabular-nums font-medium text-slate-700 mt-0.5">
-                      {formatCurrency(liveQuoteTotals.taxAmount, currency)}
+                      {formatCurrency(liveQuoteTotals.taxAmount, currency, false, { alreadyConverted: true })}
                     </p>
                   </div>
                   <div className="text-right">
                     <p className="text-slate-500">Grand Total</p>
                     <p className="font-mono tabular-nums text-sm font-semibold text-blue-700 mt-0.5">
-                      {formatCurrency(liveQuoteTotals.grandTotal, currency)}
+                      {formatCurrency(liveQuoteTotals.grandTotal, currency, false, { alreadyConverted: true })}
                     </p>
                   </div>
                 </div>

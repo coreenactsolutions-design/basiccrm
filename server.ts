@@ -35,6 +35,7 @@ import {
   deleteQuoteRecord,
   deleteTicketRecord,
   getWorkspaceData,
+  getWorkspaceExchangeRates,
   moveDealStageRecord,
   NotFoundError,
   seedSampleWorkspace,
@@ -49,6 +50,7 @@ import {
   updateQuoteStatusRecord,
   updateTicketRecord,
   updateTicketStatusRecord,
+  updateWorkspaceExchangeRates,
   ValidationError,
 } from './src/db/crmRepo.ts';
 import {
@@ -69,6 +71,8 @@ import {
 import {
   EMAIL_REGEX,
   getDefaultPermissionsForRole,
+  hasModulePermission,
+  normalizeExchangeRates,
   normalizePermissions,
   SCHEMA_LIMITS,
   type MasterEntityKey,
@@ -160,6 +164,7 @@ function formatUserResponse(u: {
   department: string;
   status: string;
   currency: string;
+  exchangeRates?: unknown;
   permissions: unknown;
   seededSampleData: boolean;
 }) {
@@ -172,6 +177,7 @@ function formatUserResponse(u: {
     department: u.department || 'Executive & Admin',
     status: u.status === 'Inactive' ? 'Inactive' : 'Active',
     currency: resolveCurrency(u.currency),
+    exchangeRates: normalizeExchangeRates(u.exchangeRates),
     permissions: normalizePermissions(u.permissions, role),
     seededSampleData: u.seededSampleData,
   };
@@ -305,6 +311,7 @@ app.get('/api/auth/me', requireAuth, (req: AuthRequest, res) => {
       department: u.department,
       status: u.status,
       currency: u.currency,
+      exchangeRates: u.exchangeRates,
       permissions: u.permissions,
       seededSampleData: u.seededSampleData,
     },
@@ -332,6 +339,33 @@ app.patch('/api/user/currency', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+app.patch('/api/user/exchange-rates', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const u = req.user!;
+    const canEditRates =
+      hasModulePermission(u, 'finance', 'manage') ||
+      hasModulePermission(u, 'masters', 'manage') ||
+      hasModulePermission(u, 'commercial', 'manage') ||
+      hasModulePermission(u, 'admin', 'manage');
+    if (!canEditRates) {
+      res.status(403).json({ error: 'You do not have permission to modify workspace exchange rates.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const exchangeRates = await updateWorkspaceExchangeRates(u.workspaceId, body['exchangeRates']);
+    void recordAuditLog(u, {
+      module: 'finance',
+      entityType: 'Exchange Rates',
+      recordLabel: 'Multi-Currency FX Table',
+      action: 'Updated',
+      details: `USD=1, INR=${exchangeRates.INR}, EUR=${exchangeRates.EUR}, GBP=${exchangeRates.GBP}`,
+    });
+    res.json({ exchangeRates });
+  } catch (error) {
+    handleRouteError(res, error, 'Unable to update workspace exchange rates.');
+  }
+});
+
 // ============================================================================
 // Workspace & Seeding Routes (Scoped to Organization Workspace)
 // ============================================================================
@@ -339,11 +373,12 @@ app.patch('/api/user/currency', requireAuth, async (req: AuthRequest, res) => {
 app.get('/api/workspace', requireAuth, async (req: AuthRequest, res) => {
   try {
     const workspaceId = req.user!.workspaceId;
-    const [crmData, masters] = await Promise.all([
+    const [crmData, masters, exchangeRates] = await Promise.all([
       getWorkspaceData(workspaceId),
       listAllMasters(workspaceId),
+      getWorkspaceExchangeRates(workspaceId),
     ]);
-    res.json({ ...crmData, masters });
+    res.json({ ...crmData, masters, exchangeRates });
   } catch (error) {
     handleRouteError(res, error, 'Unable to load workspace data.');
   }

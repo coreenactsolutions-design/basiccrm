@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   BarChart3,
   Building2,
   CheckSquare,
@@ -63,6 +64,7 @@ import {
   updateTicket,
   updateTicketStatus,
   updateUserCurrency,
+  updateWorkspaceExchangeRates,
   type ActivityInput,
   type CompanyInput,
   type ContactInput,
@@ -74,8 +76,13 @@ import {
   type TicketInput,
 } from './lib/crmService';
 import {
+  CURRENCY_META_MAP,
+  DEFAULT_EXCHANGE_RATES,
+  SUPPORTED_CURRENCIES,
   getInitials,
   hasModulePermission,
+  normalizeExchangeRates,
+  setActiveExchangeRates,
   type Activity,
   type AuditLogEntry,
   type BomApprovalStatus,
@@ -84,6 +91,7 @@ import {
   type CurrencyCode,
   type Deal,
   type DealStage,
+  type ExchangeRateMap,
   type ManagedUser,
   type MasterEntityKey,
   type NavSection,
@@ -110,6 +118,7 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { MasterDataView } from './components/MasterDataView';
 import { UsersRbacView } from './components/UsersRbacView';
 import { AuditTrailView } from './components/AuditTrailView';
+import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { RecordModals, type ModalState } from './components/RecordModals';
 import { DetailDrawer, type DrawerSelection } from './components/DetailDrawer';
 
@@ -218,6 +227,10 @@ function CrmWorkspace() {
 
   const [modal, setModal] = useState<ModalState>(null);
   const [drawer, setDrawer] = useState<DrawerSelection>(null);
+  const [currencyModalOpen, setCurrencyModalOpen] = useState(false);
+  const [exchangeRates, setExchangeRates] = useState<ExchangeRateMap>(() => ({
+    ...DEFAULT_EXCHANGE_RATES,
+  }));
   const [seeding, setSeeding] = useState(false);
   const [seedingMasters, setSeedingMasters] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -243,6 +256,9 @@ function CrmWorkspace() {
     setAuditLogs([]);
     setModal(null);
     setDrawer(null);
+    setCurrencyModalOpen(false);
+    setActiveExchangeRates(DEFAULT_EXCHANGE_RATES);
+    setExchangeRates({ ...DEFAULT_EXCHANGE_RATES });
     setWorkspaceError(null);
     setSection('overview');
   }, []);
@@ -291,6 +307,11 @@ function CrmWorkspace() {
       setQuotes(data.quotes ?? []);
       setTickets(data.tickets ?? []);
       setMasters(data.masters ?? EMPTY_MASTERS);
+      if (data.exchangeRates) {
+        const normalized = normalizeExchangeRates(data.exchangeRates);
+        setActiveExchangeRates(normalized);
+        setExchangeRates(normalized);
+      }
     } catch (err) {
       setWorkspaceError(err instanceof Error ? err.message : 'Unable to load workspace data.');
     } finally {
@@ -312,6 +333,11 @@ function CrmWorkspace() {
 
   const handleLogin = async (input: { email: string; password: string }) => {
     const res = await loginUser(input);
+    if (res.user.exchangeRates) {
+      const normalized = normalizeExchangeRates(res.user.exchangeRates);
+      setActiveExchangeRates(normalized);
+      setExchangeRates(normalized);
+    }
     setUser(res.user);
     await loadWorkspace();
     if (hasModulePermission(res.user, 'admin', 'view')) {
@@ -321,6 +347,11 @@ function CrmWorkspace() {
 
   const handleRegister = async (input: { displayName: string; email: string; password: string }) => {
     const res = await registerUser(input);
+    if (res.user.exchangeRates) {
+      const normalized = normalizeExchangeRates(res.user.exchangeRates);
+      setActiveExchangeRates(normalized);
+      setExchangeRates(normalized);
+    }
     setUser(res.user);
     await loadWorkspace();
     if (hasModulePermission(res.user, 'admin', 'view')) {
@@ -422,10 +453,22 @@ function CrmWorkspace() {
     setUser((prev) => (prev ? { ...prev, currency: next } : prev));
     try {
       await updateUserCurrency(next);
+      showToast(
+        next === 'USD'
+          ? 'Switched workspace currency to USD ($).'
+          : `Converted amounts to ${next} (1 USD = ${exchangeRates[next]} ${next}).`
+      );
     } catch (err) {
       setUser((prev) => (prev ? { ...prev, currency: prevCurrency } : prev));
       setWorkspaceError(err instanceof Error ? err.message : 'Unable to update currency.');
     }
+  };
+
+  const handleSaveExchangeRates = async (nextRates: ExchangeRateMap) => {
+    const saved = await updateWorkspaceExchangeRates(nextRates);
+    setActiveExchangeRates(saved);
+    setExchangeRates(saved);
+    showToast('Workspace exchange rates saved and applied.');
   };
 
   // Master Data CRUD handlers
@@ -752,21 +795,31 @@ function CrmWorkspace() {
       </nav>
 
       {/* Workspace preferences & user profile */}
-      <div className="p-4 border-t border-slate-100 space-y-3.5">
-        <div className="flex items-center justify-between">
-          <label htmlFor="currency-select" className="text-xs font-medium text-slate-500">
-            Currency
-          </label>
+      <div className="p-4 border-t border-slate-100 space-y-3">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label htmlFor="currency-select" className="text-xs font-medium text-slate-500">
+              Currency
+            </label>
+            <button
+              type="button"
+              onClick={() => setCurrencyModalOpen(true)}
+              className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 cursor-pointer"
+            >
+              FX & Converter
+            </button>
+          </div>
           <select
             id="currency-select"
             value={currency}
             onChange={(e) => void handleCurrencyChange(e.target.value as CurrencyCode)}
-            className="text-xs font-mono font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:border-blue-600 cursor-pointer"
+            className="w-full text-xs font-mono font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-blue-600 cursor-pointer"
           >
-            <option value="USD">USD ($)</option>
-            <option value="INR">INR (₹)</option>
-            <option value="EUR">EUR (€)</option>
-            <option value="GBP">GBP (£)</option>
+            {SUPPORTED_CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} ({c.symbol}) — {c.name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -849,7 +902,7 @@ function CrmWorkspace() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {showSearch && (
               <div className="relative hidden sm:block">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -859,10 +912,27 @@ function CrmWorkspace() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={`Search ${section}...`}
                   aria-label={`Search ${section}`}
-                  className="w-56 md:w-64 pl-9 pr-3 py-1.5 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-blue-600 transition-colors"
+                  className="w-52 md:w-60 pl-9 pr-3 py-1.5 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-blue-600 transition-colors"
                 />
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => setCurrencyModalOpen(true)}
+              title="Open Multi-Currency Converter & Exchange Rates"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-blue-700" />
+              <span>
+                {currency} ({CURRENCY_META_MAP[currency].symbol})
+              </span>
+              {currency !== 'USD' && (
+                <span className="hidden md:inline text-[11px] font-normal text-slate-500">
+                  · {exchangeRates[currency]}/$
+                </span>
+              )}
+            </button>
 
             {showPrimaryCta && activeMeta.ctaLabel && (
               <button
@@ -1187,6 +1257,22 @@ function CrmWorkspace() {
         onSaveProduct={handleSaveProduct}
         onSaveQuote={handleSaveQuote}
         onSaveTicket={handleSaveTicket}
+      />
+
+      {/* Multi-Currency Converter & Exchange Rates Modal */}
+      <CurrencyConverterModal
+        open={currencyModalOpen}
+        activeCurrency={currency}
+        exchangeRates={exchangeRates}
+        canEditRates={
+          hasModulePermission(user, 'finance', 'manage') ||
+          hasModulePermission(user, 'masters', 'manage') ||
+          hasModulePermission(user, 'commercial', 'manage') ||
+          hasModulePermission(user, 'admin', 'manage')
+        }
+        onClose={() => setCurrencyModalOpen(false)}
+        onChangeWorkspaceCurrency={handleCurrencyChange}
+        onSaveExchangeRates={handleSaveExchangeRates}
       />
 
       {/* Subtle Toast Confirmation */}

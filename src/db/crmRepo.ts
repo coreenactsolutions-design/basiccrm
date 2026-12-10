@@ -48,7 +48,10 @@ import {
   type CompanyStatus,
   type ContactSeniority,
   type ContactStatus,
+  CURRENCY_CODES,
+  normalizeExchangeRates,
   type CurrencyCode,
+  type ExchangeRateMap,
   type DealStage,
   type DealType,
   type ForecastCategory,
@@ -463,7 +466,7 @@ export async function getWorkspaceData(ownerId: number) {
 }
 
 export async function updateCurrencyPreference(userId: number, rawCurrency: unknown): Promise<CurrencyCode> {
-  const currency = pickEnum<CurrencyCode>(rawCurrency, ['USD', 'EUR', 'GBP', 'INR'] as const, 'USD');
+  const currency = pickEnum<CurrencyCode>(rawCurrency, CURRENCY_CODES, 'USD');
   try {
     await db
       .update(users)
@@ -472,6 +475,35 @@ export async function updateCurrencyPreference(userId: number, rawCurrency: unkn
     return currency;
   } catch (error) {
     dbFail('updateCurrencyPreference', error);
+  }
+}
+
+export async function getWorkspaceExchangeRates(workspaceId: number): Promise<ExchangeRateMap> {
+  try {
+    const [row] = await db
+      .select({ exchangeRates: users.exchangeRates })
+      .from(users)
+      .where(eq(users.id, workspaceId))
+      .limit(1);
+    return normalizeExchangeRates(row?.exchangeRates);
+  } catch (error) {
+    dbFail('getWorkspaceExchangeRates', error);
+  }
+}
+
+export async function updateWorkspaceExchangeRates(
+  workspaceId: number,
+  rawRates: unknown
+): Promise<ExchangeRateMap> {
+  const normalized = normalizeExchangeRates(rawRates);
+  try {
+    await db
+      .update(users)
+      .set({ exchangeRates: normalized, updatedAt: new Date() })
+      .where(eq(users.id, workspaceId));
+    return normalized;
+  } catch (error) {
+    dbFail('updateWorkspaceExchangeRates', error);
   }
 }
 

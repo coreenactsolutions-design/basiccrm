@@ -9,7 +9,7 @@ import {
   text,
   timestamp,
 } from 'drizzle-orm/pg-core';
-import type { BomComponent, PermissionMap, QuoteLineItem } from '../types/crm.ts';
+import type { BomComponent, ExchangeRateMap, PermissionMap, QuoteLineItem } from '../types/crm.ts';
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -22,6 +22,7 @@ export const users = pgTable('users', {
   workspaceOwnerId: integer('workspace_owner_id'),
   permissions: jsonb('permissions').$type<PermissionMap>(),
   currency: text('currency').notNull().default('USD'),
+  exchangeRates: jsonb('exchange_rates').$type<ExchangeRateMap>(),
   seededSampleData: boolean('seeded_sample_data').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -5,10 +5,13 @@ import { and, eq, gt } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { sessions, users } from '../db/schema.ts';
 import {
+  CURRENCY_CODES,
   hasModulePermission,
+  normalizeExchangeRates,
   normalizePermissions,
   USER_ROLES,
   type CurrencyCode,
+  type ExchangeRateMap,
   type PermissionMap,
   type RbacModuleKey,
   type UserRole,
@@ -24,9 +27,10 @@ export function resolveRole(raw: unknown): UserRole {
   return typeof raw === 'string' && VALID_ROLES.has(raw) ? (raw as UserRole) : 'Super Admin';
 }
 
+const VALID_CURRENCIES = new Set<string>(CURRENCY_CODES);
+
 export function resolveCurrency(raw: unknown): CurrencyCode {
-  if (raw === 'EUR' || raw === 'GBP' || raw === 'INR') return raw;
-  return 'USD';
+  return typeof raw === 'string' && VALID_CURRENCIES.has(raw) ? (raw as CurrencyCode) : 'USD';
 }
 
 export interface AuthenticatedUser {
@@ -38,6 +42,7 @@ export interface AuthenticatedUser {
   department: string;
   status: UserStatus;
   currency: CurrencyCode;
+  exchangeRates: ExchangeRateMap;
   permissions: PermissionMap;
   seededSampleData: boolean;
 }
@@ -130,6 +135,7 @@ export async function requireAuth(
         status: users.status,
         permissions: users.permissions,
         currency: users.currency,
+        exchangeRates: users.exchangeRates,
         seededSampleData: users.seededSampleData,
       })
       .from(sessions)
@@ -151,6 +157,7 @@ export async function requireAuth(
     const role = resolveRole(row.role);
     const permissions = normalizePermissions(row.permissions, role);
     const currency = resolveCurrency(row.currency);
+    const exchangeRates = normalizeExchangeRates(row.exchangeRates);
 
     req.user = {
       id: row.userId,
@@ -161,6 +168,7 @@ export async function requireAuth(
       department: row.department || 'General',
       status: row.status === 'Inactive' ? 'Inactive' : 'Active',
       currency,
+      exchangeRates,
       permissions,
       seededSampleData: row.seededSampleData,
     };

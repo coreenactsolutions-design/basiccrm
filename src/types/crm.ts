@@ -1,4 +1,102 @@
-export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'INR';
+export type CurrencyCode = 'USD' | 'INR' | 'EUR' | 'GBP' | 'AED' | 'SGD' | 'CAD' | 'AUD' | 'JPY';
+export type ExchangeRateMap = Record<CurrencyCode, number>;
+
+export interface CurrencyMeta {
+  code: CurrencyCode;
+  symbol: string;
+  name: string;
+  locale: string;
+  defaultRate: number; // Units per 1 USD (base currency)
+}
+
+export const SUPPORTED_CURRENCIES: CurrencyMeta[] = [
+  { code: 'USD', symbol: '$', name: 'US Dollar', locale: 'en-US', defaultRate: 1 },
+  { code: 'INR', symbol: '₹', name: 'Indian Rupee', locale: 'en-IN', defaultRate: 84.5 },
+  { code: 'EUR', symbol: '€', name: 'Euro', locale: 'en-IE', defaultRate: 0.92 },
+  { code: 'GBP', symbol: '£', name: 'British Pound', locale: 'en-GB', defaultRate: 0.79 },
+  { code: 'AED', symbol: 'AED', name: 'UAE Dirham', locale: 'en-AE', defaultRate: 3.67 },
+  { code: 'SGD', symbol: 'S$', name: 'Singapore Dollar', locale: 'en-SG', defaultRate: 1.34 },
+  { code: 'CAD', symbol: 'C$', name: 'Canadian Dollar', locale: 'en-CA', defaultRate: 1.39 },
+  { code: 'AUD', symbol: 'A$', name: 'Australian Dollar', locale: 'en-AU', defaultRate: 1.54 },
+  { code: 'JPY', symbol: '¥', name: 'Japanese Yen', locale: 'ja-JP', defaultRate: 152 },
+];
+
+export const CURRENCY_CODES: CurrencyCode[] = SUPPORTED_CURRENCIES.map((c) => c.code);
+
+export const CURRENCY_META_MAP: Record<CurrencyCode, CurrencyMeta> = SUPPORTED_CURRENCIES.reduce(
+  (acc, item) => {
+    acc[item.code] = item;
+    return acc;
+  },
+  {} as Record<CurrencyCode, CurrencyMeta>
+);
+
+export const DEFAULT_EXCHANGE_RATES: ExchangeRateMap = SUPPORTED_CURRENCIES.reduce(
+  (acc, item) => {
+    acc[item.code] = item.defaultRate;
+    return acc;
+  },
+  {} as ExchangeRateMap
+);
+
+let activeExchangeRates: ExchangeRateMap = { ...DEFAULT_EXCHANGE_RATES };
+
+export function normalizeExchangeRates(raw: unknown): ExchangeRateMap {
+  const out: ExchangeRateMap = { ...DEFAULT_EXCHANGE_RATES };
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    for (const c of SUPPORTED_CURRENCIES) {
+      if (c.code === 'USD') {
+        out.USD = 1;
+        continue;
+      }
+      const n = Number(obj[c.code]);
+      if (Number.isFinite(n) && n > 0 && n <= 1000000) {
+        out[c.code] = Math.round(n * 10000) / 10000;
+      }
+    }
+  }
+  return out;
+}
+
+export function setActiveExchangeRates(rates: ExchangeRateMap): void {
+  activeExchangeRates = normalizeExchangeRates(rates);
+}
+
+export function getActiveExchangeRates(): ExchangeRateMap {
+  return activeExchangeRates;
+}
+
+export function convertCurrency(
+  amount: number,
+  from: CurrencyCode,
+  to: CurrencyCode,
+  rates: ExchangeRateMap = activeExchangeRates
+): number {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  if (from === to) return safe;
+  const fromRate = rates[from] > 0 ? rates[from] : DEFAULT_EXCHANGE_RATES[from];
+  const toRate = rates[to] > 0 ? rates[to] : DEFAULT_EXCHANGE_RATES[to];
+  const inUsd = safe / fromRate;
+  return inUsd * toRate;
+}
+
+export function fromBaseCurrency(
+  baseUsdAmount: number,
+  target: CurrencyCode,
+  rates: ExchangeRateMap = activeExchangeRates
+): number {
+  return convertCurrency(baseUsdAmount, 'USD', target, rates);
+}
+
+export function toBaseCurrency(
+  displayAmount: number,
+  source: CurrencyCode,
+  rates: ExchangeRateMap = activeExchangeRates
+): number {
+  return convertCurrency(displayAmount, source, 'USD', rates);
+}
+
 export type CompanySize = '1-10' | '11-50' | '51-200' | '201-1000' | '1000+';
 export type CompanyStatus = 'Prospect' | 'Customer' | 'Partner' | 'Churned';
 export type AccountTier = 'Strategic' | 'Enterprise' | 'Mid-Market' | 'SMB';
@@ -571,6 +669,7 @@ export interface UserProfile {
   department: string;
   status: UserStatus;
   currency: CurrencyCode;
+  exchangeRates?: ExchangeRateMap;
   permissions: PermissionMap;
   seededSampleData: boolean;
 }
@@ -905,18 +1004,27 @@ export const REPORTING_SECTIONS: ReportingSection[] = ['Balance Sheet', 'Profit 
 export const TAX_CLASSIFICATIONS: TaxClassification[] = ['None', 'Output GST', 'Input GST', 'TDS', 'TCS'];
 export const SLA_COVERAGE_WINDOWS: SlaCoverageWindow[] = ['24x7', 'Business Hours (9-6)', 'Extended (7-10)'];
 
-export function formatCurrency(amount: number, currency: CurrencyCode = 'USD', compact = false): string {
+export function formatCurrency(
+  amount: number,
+  currency: CurrencyCode = 'USD',
+  compact = false,
+  options?: { alreadyConverted?: boolean; rates?: ExchangeRateMap; decimals?: number }
+): string {
   const safe = Number.isFinite(amount) ? amount : 0;
+  const converted = options?.alreadyConverted
+    ? safe
+    : fromBaseCurrency(safe, currency, options?.rates ?? activeExchangeRates);
+  const meta = CURRENCY_META_MAP[currency] ?? CURRENCY_META_MAP.USD;
   try {
-    const locale = currency === 'INR' ? 'en-IN' : 'en-US';
-    return new Intl.NumberFormat(locale, {
+    const useCompact = compact && Math.abs(converted) >= 100000;
+    return new Intl.NumberFormat(meta.locale, {
       style: 'currency',
-      currency,
-      notation: compact && Math.abs(safe) >= 100000 ? 'compact' : 'standard',
-      maximumFractionDigits: compact && Math.abs(safe) >= 100000 ? 1 : 0,
-    }).format(safe);
+      currency: meta.code,
+      notation: useCompact ? 'compact' : 'standard',
+      maximumFractionDigits: options?.decimals !== undefined ? options.decimals : useCompact ? 1 : 0,
+    }).format(converted);
   } catch {
-    return `$${Math.round(safe).toLocaleString('en-US')}`;
+    return `${meta.symbol}${Math.round(converted).toLocaleString(meta.locale)}`;
   }
 }
 

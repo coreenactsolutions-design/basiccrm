@@ -26,6 +26,7 @@ import {
   type Deal,
   type DealStage,
   type DealType,
+  type ExchangeRateMap,
   type ForecastCategory,
   type LeadSource,
   type LifecycleStage,
@@ -165,6 +166,16 @@ export async function updateUserCurrency(currency: CurrencyCode): Promise<Curren
   return res.currency;
 }
 
+export async function updateWorkspaceExchangeRates(
+  exchangeRates: ExchangeRateMap
+): Promise<ExchangeRateMap> {
+  const res = await apiRequest<{ exchangeRates: ExchangeRateMap }>('/api/user/exchange-rates', {
+    method: 'PATCH',
+    body: JSON.stringify({ exchangeRates }),
+  });
+  return res.exchangeRates;
+}
+
 // ============================================================================
 // Workspace & Seeding
 // ============================================================================
@@ -189,6 +200,7 @@ export interface WorkspacePayload {
   quotes: Quote[];
   tickets: SupportTicket[];
   masters?: MastersPayload;
+  exchangeRates?: ExchangeRateMap;
 }
 
 export async function fetchWorkspace(): Promise<WorkspacePayload> {
