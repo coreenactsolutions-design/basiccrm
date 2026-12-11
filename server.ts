@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
@@ -184,8 +185,12 @@ function formatUserResponse(u: {
 }
 
 // ============================================================================
-// Authentication Routes (PostgreSQL-Backed Accounts & Sessions)
+// Health Check & Authentication Routes (PostgreSQL-Backed Accounts & Sessions)
 // ============================================================================
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok' });
+});
 
 app.post('/api/auth/register', async (req, res) => {
   if (!checkAuthRateLimit(req, res)) return;
@@ -838,13 +843,15 @@ app.delete('/api/tickets/:id', requireAuth, requirePermission('support', 'manage
 });
 
 // Catch unknown /api routes cleanly
-app.use('/api', (_req, res) => {
-  res.status(404).json({ error: 'API endpoint not found.' });
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `API endpoint not found (${req.method} ${req.originalUrl}).` });
 });
 
 async function startServer() {
   const port = Number(process.env['PORT']) || 3000;
   const isProd = process.env['NODE_ENV'] === 'production';
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndex = path.join(distDir, 'index.html');
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -853,11 +860,14 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
+  } else if (fs.existsSync(distIndex)) {
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(distIndex);
+    });
+  } else {
+    app.get('*', (_req, res) => {
+      res.status(503).send('Application bundle not built yet. Run npm run build.');
     });
   }
 

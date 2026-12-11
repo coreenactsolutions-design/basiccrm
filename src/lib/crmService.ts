@@ -105,6 +105,8 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, authenticated
     const message =
       typeof data['error'] === 'string' && data['error']
         ? data['error']
+        : response.status === 404
+        ? `API route unavailable (${path}). Please refresh the page and try again.`
         : `Request failed (${response.status}).`;
     throw new Error(message);
   }
