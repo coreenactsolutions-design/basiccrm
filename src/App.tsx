@@ -41,6 +41,7 @@ import {
   deleteQuote,
   deleteTicket,
   fetchAuditLogs,
+  fetchCurrentUser,
   fetchWorkspace,
   fetchWorkspaceUsers,
   loginUser,
@@ -75,6 +76,7 @@ import {
   type QuoteInput,
   type TicketInput,
 } from './lib/crmService';
+import { signInWithGoogle, subscribeToFirebaseAuth } from './lib/firebase';
 import {
   CURRENCY_META_MAP,
   DEFAULT_EXCHANGE_RATES,
@@ -205,6 +207,7 @@ const SECTION_META: Record<
 
 function CrmWorkspace() {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [section, setSection] = useState<NavSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -331,32 +334,62 @@ function CrmWorkspace() {
     }
   }, [section, user, loadUsers, loadAuditLogs]);
 
+  const applyAuthenticatedUser = useCallback(
+    async (profile: UserProfile) => {
+      if (profile.exchangeRates) {
+        const normalized = normalizeExchangeRates(profile.exchangeRates);
+        setActiveExchangeRates(normalized);
+        setExchangeRates(normalized);
+      }
+      setUser(profile);
+      await loadWorkspace();
+      if (hasModulePermission(profile, 'admin', 'view')) {
+        void loadUsers();
+      }
+    },
+    [loadUsers, loadWorkspace]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeToFirebaseAuth((fbUser) => {
+      if (!fbUser) {
+        if (active) setAuthChecking(false);
+        return;
+      }
+      void (async () => {
+        try {
+          const profile = await fetchCurrentUser();
+          if (active) {
+            await applyAuthenticatedUser(profile);
+          }
+        } catch {
+          // If Firebase session cannot be synced right now, allow manual sign-in
+        } finally {
+          if (active) setAuthChecking(false);
+        }
+      })();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [applyAuthenticatedUser]);
+
+  const handleGoogleSignIn = async () => {
+    await signInWithGoogle();
+    const profile = await fetchCurrentUser();
+    await applyAuthenticatedUser(profile);
+  };
+
   const handleLogin = async (input: { email: string; password: string }) => {
     const res = await loginUser(input);
-    if (res.user.exchangeRates) {
-      const normalized = normalizeExchangeRates(res.user.exchangeRates);
-      setActiveExchangeRates(normalized);
-      setExchangeRates(normalized);
-    }
-    setUser(res.user);
-    await loadWorkspace();
-    if (hasModulePermission(res.user, 'admin', 'view')) {
-      void loadUsers();
-    }
+    await applyAuthenticatedUser(res.user);
   };
 
   const handleRegister = async (input: { displayName: string; email: string; password: string }) => {
     const res = await registerUser(input);
-    if (res.user.exchangeRates) {
-      const normalized = normalizeExchangeRates(res.user.exchangeRates);
-      setActiveExchangeRates(normalized);
-      setExchangeRates(normalized);
-    }
-    setUser(res.user);
-    await loadWorkspace();
-    if (hasModulePermission(res.user, 'admin', 'view')) {
-      void loadUsers();
-    }
+    await applyAuthenticatedUser(res.user);
   };
 
   const handleSignOut = async () => {
@@ -705,8 +738,22 @@ function CrmWorkspace() {
     }
   };
 
+  if (!user && authChecking) {
+    return (
+      <div className="min-h-screen bento-canvas-grid flex items-center justify-center p-6">
+        <div className="text-sm font-medium text-slate-500">Loading workspace...</div>
+      </div>
+    );
+  }
+
   if (!user) {
-    return <SignInView onLogin={handleLogin} onRegister={handleRegister} />;
+    return (
+      <SignInView
+        onLogin={handleLogin}
+        onRegister={handleRegister}
+        onGoogleSignIn={handleGoogleSignIn}
+      />
+    );
   }
 
   const canSeedAnySample =

@@ -65,6 +65,8 @@ import {
   type WarehouseType,
 } from '../types/crm';
 
+import { auth, logOutFirebase } from './firebase';
+
 // Session token is held strictly in JS memory (never localStorage or sessionStorage)
 let sessionToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
@@ -77,13 +79,24 @@ export function onUnauthorized(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
+async function resolveBearerToken(): Promise<string | null> {
+  if (sessionToken) return sessionToken;
+  if (auth.currentUser) {
+    return auth.currentUser.getIdToken();
+  }
+  return null;
+}
+
 async function apiRequest<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (authenticated && sessionToken) {
-    headers.set('Authorization', `Bearer ${sessionToken}`);
+  if (authenticated) {
+    const token = await resolveBearerToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
   }
 
   const response = await fetch(path, { ...init, headers });
@@ -123,6 +136,11 @@ export interface AuthResponse {
   user: UserProfile;
 }
 
+export async function fetchCurrentUser(): Promise<UserProfile> {
+  const res = await apiRequest<{ user: UserProfile }>('/api/auth/me', { method: 'GET' }, true);
+  return res.user;
+}
+
 export async function registerUser(input: {
   displayName: string;
   email: string;
@@ -154,6 +172,9 @@ export async function logoutUser(): Promise<void> {
   try {
     if (sessionToken) {
       await apiRequest('/api/auth/logout', { method: 'POST' }, true);
+    }
+    if (auth.currentUser) {
+      await logOutFirebase();
     }
   } finally {
     setSessionToken(null);

@@ -13,9 +13,10 @@ import type { BomComponent, ExchangeRateMap, PermissionMap, QuoteLineItem } from
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
+  uid: text('uid').unique(),
   email: text('email').notNull().unique(),
   displayName: text('display_name').notNull(),
-  passwordHash: text('password_hash').notNull(),
+  passwordHash: text('password_hash').notNull().default(''),
   role: text('role').notNull().default('Super Admin'),
   department: text('department').notNull().default('Executive & Admin'),
   status: text('status').notNull().default('Active'),
